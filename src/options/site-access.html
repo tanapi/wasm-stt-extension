@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>wasm-stt-extension</title>
+    <link rel="stylesheet" href="./options.css" />
+  </head>
+  <body class="site-access-popup">
+    <main class="container">
+      <h1>wasm-stt-extension</h1>
+      <p class="help" id="site-status" role="status">サイトを確認しています…</p>
+      <div class="btn-row">
+        <button type="button" id="allow-site" class="btn btn-primary" disabled>このサイトで有効にする</button>
+        <button type="button" id="open-options" class="btn">設定</button>
+      </div>
+    </main>
+    <script type="module" src="./site-access.js"></script>
+  </body>
+</html>

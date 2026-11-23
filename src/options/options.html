@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>wasm-stt-extension の設定</title>
+    <link rel="stylesheet" href="./options.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <div class="container">
+        <h1>wasm-stt-extension の設定</h1>
+      </div>
+    </header>
+
+    <main class="container main-grid">
+      <section class="card">
+        <h2>マイク</h2>
+        <p class="help">初回はこの画面でマイクの使用を許可してください。</p>
+        <div class="btn-row">
+          <button type="button" id="btn-request-mic" class="btn btn-primary">マイクの使用を許可</button>
+        </div>
+        <p class="feedback" id="mic-feedback" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2>文字起こしモデル</h2>
+        <p class="help" id="model-help">既定の Whisper Small は、Large-v3-Turbo よりモデルサイズを抑えた WebGPU 向けの軽量モデルです。WebGPU が使えない場合は Whisper Base（WASM）に切り替わります。モデルの初回取得にはインターネット接続が必要です。</p>
+        <div class="form-row">
+          <label for="select-model">使用するモデル</label>
+          <select id="select-model" aria-describedby="model-help" disabled></select>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="btn-preload-model" class="btn btn-primary" disabled>選択モデルをダウンロード</button>
+          <button type="button" id="btn-clear-cache" class="btn" disabled>モデルキャッシュを削除</button>
+        </div>
+        <div id="preload-progress-wrap" class="progress-wrap" hidden>
+          <div class="progress-header">
+            <strong id="preload-progress-summary">全体進捗</strong>
+            <span id="preload-progress-pct"></span>
+          </div>
+          <progress id="preload-progress-bar" aria-label="モデルダウンロードの全体進捗" max="100"></progress>
+          <div id="preload-file-list" class="file-progress-list" hidden></div>
+        </div>
+        <p class="feedback" id="model-feedback" role="status"></p>
+      </section>
+    </main>
+
+    <script type="module" src="./options.js"></script>
+  </body>
+</html>

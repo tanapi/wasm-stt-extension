@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "wasm-stt-extension",
+  "version": "0.1.0",
+  "description": "端末上で日本語を文字起こしし、ウェブページの入力欄に挿入します。",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "offscreen",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background/index.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "wasm-stt-extension",
+    "default_popup": "options/site-access.html"
+  },
+  "options_ui": {
+    "page": "options/options.html",
+    "open_in_tab": true
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ]
+}
