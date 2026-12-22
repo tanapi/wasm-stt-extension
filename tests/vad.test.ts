@@ -196,24 +196,52 @@ describe('VadDetector (音声区間検出ステートマシン)', () => {
     vad.dispose();
   });
 
-  it('タッチパッドや打鍵の瞬間的な衝撃音 (200ms) では録音開始せず、短すぎる発話も hasEnoughSpeech() で弾く', () => {
-    // 既定設定: speechStartMs=260ms, minSpeechDurationMs=350ms
+  it('タッチパッドや打鍵の瞬間的な衝撃音 (100ms) では録音開始せず、短すぎる発話も hasEnoughSpeech() で弾く', () => {
+    // 既定設定: speechStartMs=180ms, minSpeechDurationMs=220ms
     const vad = new VadDetector();
 
-    // 200ms の単発衝撃音 -> 録音開始しない
-    expect(vad.pushFrame(makeFrame(0.2), SAMPLE_RATE).type).toBe('waiting');
+    // 100ms の単発衝撃音 -> 録音開始しない
     expect(vad.pushFrame(makeFrame(0.2), SAMPLE_RATE).type).toBe('waiting');
     expect(vad.pushFrame(makeFrame(0.001), SAMPLE_RATE).type).toBe('waiting');
     expect(vad.getState()).toBe('waiting-speech');
 
-    // 300ms でギリギリ録音開始しても minSpeechDurationMs (350ms) 未満なら hasEnoughSpeech() は false
-    expect(vad.pushFrame(makeFrame(0.2), SAMPLE_RATE).type).toBe('waiting');
+    // 200ms でギリギリ録音開始しても minSpeechDurationMs (220ms) 未満なら hasEnoughSpeech() は false
     expect(vad.pushFrame(makeFrame(0.2), SAMPLE_RATE).type).toBe('waiting');
     expect(vad.pushFrame(makeFrame(0.2), SAMPLE_RATE).type).toBe('speech-start');
     expect(vad.hasEnoughSpeech()).toBe(false);
 
-    // さらに 100ms 発話が続いて合計 400ms になれば hasEnoughSpeech() は true
+    // さらに 100ms 発話が続いて合計 300ms になれば hasEnoughSpeech() は true
     expect(vad.pushFrame(makeFrame(0.2), SAMPLE_RATE).type).toBe('recording');
+    expect(vad.hasEnoughSpeech()).toBe(true);
+    vad.dispose();
+  });
+
+  it('発話頭の短い谷間（促音・無声子音）や録音中の声量低下でも途切れず反応する', () => {
+    // 実機相当: 48kHz / 2048 サンプル (約 42.7ms/フレーム)
+    const sr48k = 48000;
+    const make48kFrame = (amplitude: number): Float32Array => {
+      const arr = new Float32Array(2048);
+      arr.fill(amplitude);
+      return arr;
+    };
+
+    const vad = new VadDetector();
+
+    // 発話頭 2フレーム -> 促音/無声子音 1フレーム (42.7ms < 90ms) -> 発話 3フレームで開始確定
+    expect(vad.pushFrame(make48kFrame(0.025), sr48k).type).toBe('waiting');
+    expect(vad.pushFrame(make48kFrame(0.022), sr48k).type).toBe('waiting');
+    expect(vad.pushFrame(make48kFrame(0.005), sr48k).type).toBe('waiting');
+    expect(vad.pushFrame(make48kFrame(0.02), sr48k).type).toBe('waiting');
+    expect(vad.pushFrame(make48kFrame(0.02), sr48k).type).toBe('waiting');
+    expect(vad.pushFrame(make48kFrame(0.02), sr48k).type).toBe('speech-start');
+    expect(vad.getState()).toBe('recording');
+
+    // 録音中に開始しきい値 (0.016) 未満・継続しきい値 (0.0104) 以上の落ち着いた声量でも無音扱いにならない
+    const sustained = vad.pushFrame(make48kFrame(0.012), sr48k);
+    expect(sustained.type).toBe('recording');
+    if (sustained.type === 'recording') {
+      expect(sustained.silenceElapsedMs).toBe(0);
+    }
     expect(vad.hasEnoughSpeech()).toBe(true);
     vad.dispose();
   });

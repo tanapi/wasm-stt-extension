@@ -80,13 +80,26 @@ body {
   font-size: 13px;
 }
 
-select {
+select,
+textarea {
   width: 100%;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
   padding: 8px 10px;
   font: inherit;
   background: #ffffff;
+  color: var(--text);
+}
+
+textarea {
+  min-height: 120px;
+  resize: vertical;
+}
+
+textarea:focus {
+  outline: 2px solid rgba(37, 99, 235, 0.25);
+  outline-offset: 0;
+  border-color: var(--primary);
 }
 
 .btn-row {

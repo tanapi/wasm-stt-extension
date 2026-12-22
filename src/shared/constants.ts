@@ -2,6 +2,7 @@ import type {
   ErrorCode,
   ExtensionErrorInfo,
   ExtensionSettings,
+  ModelDtype,
   ModelProfile,
   ModelProfileId,
   ModelSelection,
@@ -12,6 +13,7 @@ export const MIN_AUDIO_DURATION_MS = 250;
 export const DEFAULT_MAX_RECORDING_SECONDS = 45;
 
 export const OFFSCREEN_DOCUMENT_PATH = 'offscreen/offscreen.html';
+export const OPTIONS_PAGE_PATH = 'options/options.html';
 
 export const MODEL_PROFILES: Record<ModelProfileId, ModelProfile> = {
   'whisper-small-webgpu': {
@@ -52,12 +54,36 @@ export function resolveModelExecution(
   };
 }
 
+/**
+ * 実行デバイスに応じた encoder / decoder の dtype を解決する。
+ * WebGPU の MatMulNBits (q4) は M=1 (デコーダ) 向け実装のため、M=1500 を処理する
+ * Whisper エンコーダに q4 を使うと極めて遅くなる。WebGPU では fp16 タイル化 GEMM を優先する。
+ */
+export function resolveModelDtype(
+  profileId: ModelProfileId,
+  device: 'wasm' | 'webgpu',
+  webgpuFp16Available: boolean,
+): ModelDtype {
+  if (profileId === 'whisper-base-wasm') {
+    return MODEL_PROFILES[profileId].dtype;
+  }
+  if (device === 'webgpu') {
+    if (webgpuFp16Available) {
+      return { encoder_model: 'fp16', decoder_model_merged: 'q4' };
+    }
+    if (profileId === 'whisper-small-webgpu') {
+      return { encoder_model: 'fp32', decoder_model_merged: 'q4' };
+    }
+  }
+  return MODEL_PROFILES[profileId].dtype;
+}
+
 export const DEFAULT_SETTINGS: ExtensionSettings = {
-  modelProfileId: 'whisper-small-webgpu',
+  modelProfileId: 'auto',
   maxRecordingSeconds: DEFAULT_MAX_RECORDING_SECONDS,
   vad: {
     enabled: true,
-    rmsThreshold: 0.025,
+    rmsThreshold: 0.016,
     silenceStopMs: 1500,
     waitTimeoutMs: 60000,
   },

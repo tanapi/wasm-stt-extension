@@ -1,4 +1,4 @@
-import { MODEL_PROFILES } from './constants.js';
+import { MODEL_PROFILES, OPTIONS_PAGE_PATH } from './constants.js';
 import { isSiteMatchPattern } from './site-access.js';
 import type { ExtensionMessage, ModelSelection } from './types.js';
 
@@ -210,4 +210,24 @@ export function isExtensionPageSender(
     return false;
   }
   return Boolean(sender?.url?.startsWith(`chrome-extension://${expectedExtensionId}/`));
+}
+
+export function isOptionsPageSender(
+  sender:
+    | { id?: string; url?: string; frameId?: number; tab?: { id?: number } }
+    | undefined,
+  expectedExtensionId: string,
+): boolean {
+  if (!isExtensionPageSender(sender, expectedExtensionId)) {
+    return false;
+  }
+  if (sender?.tab?.id === undefined || sender.frameId !== 0 || !sender.url) {
+    return false;
+  }
+  try {
+    const url = new URL(sender.url);
+    return url.pathname === `/${OPTIONS_PAGE_PATH}`;
+  } catch {
+    return false;
+  }
 }

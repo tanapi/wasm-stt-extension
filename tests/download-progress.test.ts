@@ -92,30 +92,34 @@ describe('設定画面のモデルダウンロード進捗', () => {
       await import('../src/options/index.js');
       await vi.waitFor(() => expect(preloadButton.disabled).toBe(false));
       const select = document.querySelector<HTMLSelectElement>('#select-model')!;
-      expect(select.value).toBe('whisper-small-webgpu');
-      expect(select.selectedOptions[0]?.textContent).toBe('Whisper Small（軽量 WebGPU・既定）');
+      expect(select.value).toBe('auto');
+      expect(select.selectedOptions[0]?.textContent).toBe('自動（WebGPU が使える場合は Large-v3-Turbo・既定）');
       expect([...select.options].map((option) => option.value)).toEqual([
-        'whisper-small-webgpu', 'whisper-base-wasm', 'whisper-large-v3-turbo', 'auto',
+        'auto', 'whisper-small-webgpu', 'whisper-base-wasm', 'whisper-large-v3-turbo',
       ]);
       preloadButton.click();
 
       const request = sendMessage.mock.calls[0]?.[0];
-      const listener = addListener.mock.calls[0]?.[0];
-      if (request?.type !== 'OPTIONS_PRELOAD_MODEL' || !listener) {
+      const listeners = addListener.mock.calls.map(([fn]) => fn);
+      if (request?.type !== 'OPTIONS_PRELOAD_MODEL' || listeners.length === 0) {
         throw new Error('Download request was not sent');
       }
 
-      expect(request.profileId).toBe('whisper-small-webgpu');
+      expect(request.profileId).toBe('auto');
 
-      const notify = (patch: Partial<Extract<ExtensionMessage, { type: 'OFFSCREEN_PRELOAD_STATUS' }>>) =>
-        listener({
+      const notify = (patch: Partial<Extract<ExtensionMessage, { type: 'OFFSCREEN_PRELOAD_STATUS' }>>) => {
+        const message = {
           type: 'OFFSCREEN_PRELOAD_STATUS',
           jobId: request.jobId,
           profileId: request.profileId,
           status: 'progress',
           message: 'モデル準備中',
           ...patch,
-        }, { id: 'extension-id' });
+        };
+        for (const listener of listeners) {
+          listener(message, { id: 'extension-id' });
+        }
+      };
 
       expect(panel.hidden).toBe(false);
       notify({ jobId: 'stale_job', file: 'stale.onnx', loadedBytes: 10, totalBytes: 100 });

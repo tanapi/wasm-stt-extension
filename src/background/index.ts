@@ -11,6 +11,7 @@ import type {
 } from '../shared/types.js';
 import {
   isExtensionPageSender,
+  isOptionsPageSender,
   isTrustedExtensionSender,
   isValidExtensionMessage,
 } from '../shared/validation.js';
@@ -135,10 +136,16 @@ async function handleStartDictation(
   sessionId: string,
 ): Promise<{ ok: boolean; error?: ExtensionErrorInfo; siteAccessRequired?: boolean }> {
   const tabId = sender.tab?.id;
-  const sitePattern = getSiteMatchPattern(sender.url);
-  if (tabId === undefined || sender.frameId !== 0 || !sitePattern) return { ok: false };
-  if (!(await chrome.permissions.contains({ origins: [sitePattern] }))) {
-    return { ok: false, siteAccessRequired: true };
+  if (tabId === undefined || sender.frameId !== 0) return { ok: false };
+
+  let sitePattern: string | undefined;
+  if (!isOptionsPageSender(sender, chrome.runtime.id)) {
+    const pattern = getSiteMatchPattern(sender.url);
+    if (!pattern) return { ok: false };
+    if (!(await chrome.permissions.contains({ origins: [pattern] }))) {
+      return { ok: false, siteAccessRequired: true };
+    }
+    sitePattern = pattern;
   }
 
   const settings = await loadSettings();
@@ -147,7 +154,10 @@ async function handleStartDictation(
     return { ok: false, error: createErrorInfo('SESSION_CONFLICT') };
   }
 
-  const session = sessionManager.beginPreparing({ tabId, frameId: 0, sitePattern }, sessionId);
+  const session = sessionManager.beginPreparing(
+    sitePattern ? { tabId, frameId: 0, sitePattern } : { tabId, frameId: 0 },
+    sessionId,
+  );
   await persistSessionMeta(session);
   void startOffscreenCapture(session, settings);
   return { ok: true };
@@ -489,7 +499,7 @@ chrome.runtime.onMessage.addListener(
 
     switch (rawMessage.type) {
       case 'BG_TRIGGER_FROM_BUTTON': {
-        if (fromExtensionPage) return false;
+        if (fromExtensionPage && !isOptionsPageSender(sender, chrome.runtime.id)) return false;
         void handleStartDictation(sender, rawMessage.sessionId)
           .then(sendResponse)
           .catch(() => sendResponse({ ok: false, error: createErrorInfo('INTERNAL_ERROR') }));
@@ -625,6 +635,14 @@ chrome.runtime.onMessage.addListener(
           if (!session) return;
           await persistSessionMeta(session);
           const settings = await loadSettings();
+          const latest = sessionManager.getActiveSession();
+          if (
+            !latest ||
+            latest.sessionId !== session.sessionId ||
+            latest.phase !== 'waiting-speech'
+          ) {
+            return;
+          }
           await sendToTab(session.target.tabId, session.target.frameId, {
             type: 'CONTENT_STATE_UPDATE',
             sessionId: session.sessionId,
@@ -647,6 +665,14 @@ chrome.runtime.onMessage.addListener(
           if (!session) return;
           await persistSessionMeta(session);
           const settings = await loadSettings();
+          const latest = sessionManager.getActiveSession();
+          if (
+            !latest ||
+            latest.sessionId !== session.sessionId ||
+            latest.phase !== 'recording'
+          ) {
+            return;
+          }
           await sendToTab(session.target.tabId, session.target.frameId, {
             type: 'CONTENT_STATE_UPDATE',
             sessionId: session.sessionId,

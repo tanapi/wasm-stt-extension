@@ -1,10 +1,10 @@
 /**
  * wasm-stt-extension AudioWorkletProcessor (MV3 ローカル同梱)
- * 128 サンプル単位の入力を 4096 サンプル (約85ms @ 48kHz) ごとに集約し、
+ * 128 サンプル単位の入力を 2048 サンプル (約43ms @ 48kHz) ごとに集約し、
  * Transferable Float32Array として Offscreen Document へ送信する。
  * 停止指示を受けたら内部バッファを即座にゼロ埋め解放する。
  */
-const CHUNK_SIZE = 4096;
+const CHUNK_SIZE = 2048;
 
 class WasmSttPcmProcessor extends AudioWorkletProcessor {
   constructor() {

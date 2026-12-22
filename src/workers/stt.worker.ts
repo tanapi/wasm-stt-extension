@@ -2,9 +2,23 @@
 
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 import { zeroOutAudioBuffer } from '../shared/audio.js';
-import { MODEL_PROFILES, createErrorInfo, resolveModelExecution } from '../shared/constants.js';
+import {
+  MODEL_PROFILES,
+  TARGET_SAMPLE_RATE,
+  createErrorInfo,
+  resolveModelDtype,
+  resolveModelExecution,
+} from '../shared/constants.js';
 import { extractStopVoiceCommand, filterWhisperArtifacts } from '../shared/transcript-filter.js';
-import type { ExtensionErrorInfo, ModelDownloadProgress, ModelProfile, ModelProfileId, ModelSelection } from '../shared/types.js';
+import type {
+  EncoderDtype,
+  ExtensionErrorInfo,
+  ModelDownloadProgress,
+  ModelDtype,
+  ModelProfile,
+  ModelProfileId,
+  ModelSelection,
+} from '../shared/types.js';
 import { filterSttWorkerLogs } from './logging.js';
 
 const TRANSFORMERS_CACHE = 'transformers-cache';
@@ -29,6 +43,7 @@ type WorkerRequest = WorkerJob | { readonly type: 'CANCEL_TRANSCRIPTION'; readon
 let loadedModel: {
   readonly profileId: ModelProfileId;
   readonly device: 'wasm' | 'webgpu';
+  readonly encoderDtype: EncoderDtype;
   readonly recognizer: AutomaticSpeechRecognitionPipeline;
 } | null = null;
 let queue: Promise<void> = Promise.resolve();
@@ -44,37 +59,62 @@ if (env.backends?.onnx?.wasm) {
   env.backends.onnx.wasm.numThreads = 1;
 }
 
-let webgpuAvailability: Promise<boolean> | undefined;
+interface WebGpuCapabilities {
+  readonly available: boolean;
+  readonly fp16: boolean;
+}
 
-async function probeWebGpu(): Promise<boolean> {
+let webgpuCapabilities: Promise<WebGpuCapabilities> | undefined;
+
+async function probeWebGpu(): Promise<WebGpuCapabilities> {
   try {
     const gpu = (navigator as Navigator & {
-      gpu?: { requestAdapter(): Promise<object | null> };
+      gpu?: {
+        requestAdapter(): Promise<{
+          features?: { has(name: string): boolean };
+        } | null>;
+      };
     }).gpu;
-    return Boolean(await gpu?.requestAdapter());
+    const adapter = await gpu?.requestAdapter();
+    return {
+      available: Boolean(adapter),
+      fp16: Boolean(adapter?.features?.has('shader-f16')),
+    };
   } catch {
-    return false;
+    return { available: false, fp16: false };
   }
 }
 
-function getModelFiles(profile: ModelProfile): readonly string[] {
-  const encoderSuffix = profile.dtype.encoder_model === 'q8' ? 'quantized' : 'q4';
+function getEncoderDtypeSuffix(dtype: EncoderDtype): string {
+  switch (dtype) {
+    case 'fp32':
+      return '';
+    case 'fp16':
+      return '_fp16';
+    case 'q8':
+      return '_quantized';
+    case 'q4':
+      return '_q4';
+  }
+}
+
+function getModelFiles(dtype: ModelDtype): readonly string[] {
   return [
     'config.json',
     'tokenizer.json',
     'tokenizer_config.json',
     'preprocessor_config.json',
-    `onnx/encoder_model_${encoderSuffix}.onnx`,
+    `onnx/encoder_model${getEncoderDtypeSuffix(dtype.encoder_model)}.onnx`,
     'onnx/decoder_model_merged_q4.onnx',
   ];
 }
 
-async function hasCachedModel(profile: ModelProfile): Promise<boolean> {
+async function hasCachedModel(profile: ModelProfile, dtype: ModelDtype): Promise<boolean> {
   if (typeof caches === 'undefined') return false;
   try {
     const baseUrl = `https://huggingface.co/${profile.modelId}/resolve/${profile.revision}/`;
     const urls = new Set((await (await caches.open(TRANSFORMERS_CACHE)).keys()).map(({ url }) => url));
-    return getModelFiles(profile).every((file) => urls.has(baseUrl + file));
+    return getModelFiles(dtype).every((file) => urls.has(baseUrl + file));
   } catch {
     return false;
   }
@@ -107,12 +147,19 @@ function postProgress(
 async function ensureModel(
   profile: ModelProfile,
   device: 'wasm' | 'webgpu',
+  dtype: ModelDtype,
   job: WorkerJob,
   cached: boolean,
 ): Promise<AutomaticSpeechRecognitionPipeline> {
-  if (loadedModel?.profileId === profile.id && loadedModel.device === device) return loadedModel.recognizer;
+  if (
+    loadedModel?.profileId === profile.id &&
+    loadedModel.device === device &&
+    loadedModel.encoderDtype === dtype.encoder_model
+  ) {
+    return loadedModel.recognizer;
+  }
   postProgress(job, 'loading-model', `${profile.label} を準備しています…`, job.type === 'PRELOAD_MODEL'
-    ? { resetFiles: true, expectedFiles: getModelFiles(profile) }
+    ? { resetFiles: true, expectedFiles: getModelFiles(dtype) }
     : undefined);
   if (!cached && !navigator.onLine) throw createErrorInfo('MODEL_OFFLINE_NOT_CACHED');
 
@@ -122,7 +169,7 @@ async function ensureModel(
     const recognizer = await pipeline('automatic-speech-recognition', profile.modelId, {
       revision: profile.revision,
       device,
-      dtype: profile.dtype,
+      dtype,
       progress_callback: (info) => {
         if (info.status === 'progress') {
           // Content-Length がない場合、ライブラリは各チャンクで loaded と total を同じ値にする。
@@ -148,7 +195,7 @@ async function ensureModel(
         }
       },
     });
-    loadedModel = { profileId: profile.id, device, recognizer };
+    loadedModel = { profileId: profile.id, device, encoderDtype: dtype.encoder_model, recognizer };
     return recognizer;
   } catch (err) {
     throw classifyError(err, cached ? 'INFERENCE_FAILED' : 'MODEL_DOWNLOAD_FAILED');
@@ -183,11 +230,12 @@ async function run(job: WorkerJob): Promise<void> {
     }
     if (job.type === 'TRANSCRIBE' && !transcriptions.has(requestId)) return;
 
-    const webgpuAvailable = job.profileId !== 'whisper-base-wasm' &&
-      await (webgpuAvailability ??= probeWebGpu());
-    const execution = resolveModelExecution(job.profileId, webgpuAvailable);
+    const webgpu = job.profileId !== 'whisper-base-wasm'
+      ? await (webgpuCapabilities ??= probeWebGpu())
+      : { available: false, fp16: false };
+    const execution = resolveModelExecution(job.profileId, webgpu.available);
     try {
-      await runWithModel(job, execution);
+      await runWithModel(job, execution, webgpu.fp16);
     } catch (err) {
       const error = classifyError(err, 'INFERENCE_FAILED');
       const fallback = resolveModelExecution(job.profileId, false);
@@ -196,8 +244,8 @@ async function run(job: WorkerJob): Promise<void> {
         throw error;
       }
 
-      webgpuAvailability = Promise.resolve(false);
-      await runWithModel(job, fallback);
+      webgpuCapabilities = Promise.resolve({ available: false, fp16: false });
+      await runWithModel(job, fallback, false);
     }
   } catch (err) {
     if (job.type !== 'TRANSCRIBE' || transcriptions.has(requestId)) {
@@ -214,19 +262,25 @@ async function run(job: WorkerJob): Promise<void> {
 async function runWithModel(
   job: Exclude<WorkerJob, { type: 'CLEAR_CACHE' }>,
   { profileId, device }: ReturnType<typeof resolveModelExecution>,
+  webgpuFp16Available: boolean,
 ): Promise<void> {
   const { requestId } = job;
   if (job.type === 'TRANSCRIBE' && !transcriptions.has(requestId)) return;
 
   const profile = MODEL_PROFILES[profileId];
-  const cached = loadedModel?.profileId === profile.id || await hasCachedModel(profile);
+  const dtype = resolveModelDtype(profileId, device, webgpuFp16Available);
+  const cached =
+    (loadedModel?.profileId === profile.id &&
+      loadedModel.device === device &&
+      loadedModel.encoderDtype === dtype.encoder_model) ||
+    await hasCachedModel(profile, dtype);
   if (job.type === 'WARMUP_IF_CACHED' && !cached) {
     self.postMessage({ type: 'WARMUP_DONE', requestId });
     return;
   }
 
   if (job.type === 'TRANSCRIBE' && !transcriptions.has(requestId)) return;
-  const recognizer = await ensureModel(profile, device, job, cached);
+  const recognizer = await ensureModel(profile, device, dtype, job, cached);
   if (job.type !== 'TRANSCRIBE') {
     self.postMessage({
       type: job.type === 'PRELOAD_MODEL' ? 'PRELOAD_DONE' : 'WARMUP_DONE',
@@ -239,6 +293,7 @@ async function runWithModel(
 
   if (!transcriptions.has(requestId)) return;
   postProgress(job, 'transcribing', `${profile.label} で文字起こし中…`);
+  const startedAt = performance.now();
   const output = await recognizer(job.pcm, {
     language: 'japanese',
     task: 'transcribe',
@@ -246,6 +301,11 @@ async function runWithModel(
     stride_length_s: 5,
     return_timestamps: false,
   });
+  const elapsedMs = Math.round(performance.now() - startedAt);
+  const audioMs = Math.round((job.pcm.length / TARGET_SAMPLE_RATE) * 1000);
+  console.info(
+    `[wasm-stt] transcribed ${audioMs}ms audio in ${elapsedMs}ms (${profile.id}, ${device}, encoder=${dtype.encoder_model})`,
+  );
   if (!transcriptions.has(requestId)) return;
 
   const text = Array.isArray(output) ? output.map((item) => item.text).join('') : output.text;

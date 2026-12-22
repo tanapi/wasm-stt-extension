@@ -25,7 +25,7 @@
 
       <section class="card">
         <h2>文字起こしモデル</h2>
-        <p class="help" id="model-help">既定の Whisper Small は、Large-v3-Turbo よりモデルサイズを抑えた WebGPU 向けの軽量モデルです。WebGPU が使えない場合は Whisper Base（WASM）に切り替わります。モデルの初回取得にはインターネット接続が必要です。</p>
+        <p class="help" id="model-help">既定の「自動」は、WebGPU が使える場合は Whisper Large-v3-Turbo、使えない場合は Whisper Base（WASM）を使用します。Whisper Small は Large-v3-Turbo より軽量な WebGPU 向けモデルです。モデルの初回取得にはインターネット接続が必要です。</p>
         <div class="form-row">
           <label for="select-model">使用するモデル</label>
           <select id="select-model" aria-describedby="model-help" disabled></select>
@@ -43,6 +43,23 @@
           <div id="preload-file-list" class="file-progress-list" hidden></div>
         </div>
         <p class="feedback" id="model-feedback" role="status"></p>
+      </section>
+
+      <section class="card">
+        <h2>マイク入力のお試し</h2>
+        <p class="help" id="test-input-help">入力欄にカーソルを置き、右下に表示されるマイクボタンから音声入力を試せます。選択中のモデルがそのまま使われます。</p>
+        <div class="form-row">
+          <label for="test-input">お試し入力欄</label>
+          <textarea
+            id="test-input"
+            rows="5"
+            aria-describedby="test-input-help"
+            placeholder="ここをクリックして、右下に表示されるマイクボタンから話しかけてください。"
+          ></textarea>
+        </div>
+        <div class="btn-row">
+          <button type="button" id="btn-clear-test-input" class="btn">入力欄をクリア</button>
+        </div>
       </section>
     </main>
 

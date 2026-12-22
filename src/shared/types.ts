@@ -17,15 +17,19 @@ export type ModelProfileId = 'whisper-small-webgpu' | 'whisper-base-wasm' | 'whi
 
 export type ModelSelection = 'auto' | ModelProfileId;
 
+export type EncoderDtype = 'fp32' | 'fp16' | 'q8' | 'q4';
+
+export type ModelDtype = {
+  readonly encoder_model: EncoderDtype;
+  readonly decoder_model_merged: 'q4';
+};
+
 export interface ModelProfile {
   readonly id: ModelProfileId;
   readonly label: string;
   readonly modelId: string;
   readonly revision: string;
-  readonly dtype: {
-    readonly encoder_model: 'q8' | 'q4';
-    readonly decoder_model_merged: 'q4';
-  };
+  readonly dtype: ModelDtype;
 }
 
 export type ErrorCode =

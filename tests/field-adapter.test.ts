@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   FieldAdapter,
   isSupportedEditableElement,
 } from '../src/content/field-adapter.js';
 import { FloatingMicTrigger, computeMicButtonPosition } from '../src/content/mic-trigger.js';
-import { formatStreamedTextForField } from '../src/content/overlay.js';
+import { DictationOverlay, formatStreamedTextForField } from '../src/content/overlay.js';
 describe('FieldAdapter (textarea / input 安全挿入)', () => {
   it('textarea のキャレット位置に周囲テキストを保ったまま挿入し、input/change イベントを発火する', () => {
     document.body.innerHTML = `
@@ -196,5 +198,91 @@ describe('FieldAdapter (textarea / input 安全挿入)', () => {
     expect(document.querySelector('[data-wasm-stt-mic-trigger="true"]')).toBeNull();
 
     trigger.dispose();
+  });
+
+  it('設定ページのお試しテキストエリアが音声入力の対象として捕捉・挿入できる', () => {
+    const html = readFileSync(
+      resolve(import.meta.dirname, '../src/options/options.html'),
+      'utf-8',
+    );
+    document.documentElement.innerHTML = html;
+
+    const testInput = document.getElementById('test-input') as HTMLTextAreaElement | null;
+    expect(testInput).not.toBeNull();
+    expect(isSupportedEditableElement(testInput)).toBe(true);
+
+    testInput!.focus();
+    const adapter = new FieldAdapter();
+    const cap = adapter.captureFocusedField('sess_options01', document);
+    expect(cap.ok).toBe(true);
+    if (cap.ok) {
+      expect(cap.descriptor.tagName).toBe('TEXTAREA');
+      expect(cap.descriptor.fieldLabel).toBe('お試し入力欄');
+    }
+
+    const res = adapter.insertIntoOriginalField('sess_options01', 'テスト入力です');
+    expect(res.ok).toBe(true);
+    expect(testInput!.value).toBe('テスト入力です');
+  });
+
+  it('DictationOverlay は音量レベル更新を繰り返しても文字起こし中スピナー要素を再生成しない', () => {
+    let capturedShadow: ShadowRoot | null = null;
+    const origAttachShadow = Element.prototype.attachShadow;
+    const attachSpy = vi
+      .spyOn(Element.prototype, 'attachShadow')
+      .mockImplementation(function (this: Element, init: ShadowRootInit) {
+        const root = origAttachShadow.call(this, init);
+        capturedShadow = root;
+        return root;
+      });
+
+    const overlay = new DictationOverlay({
+      onStartManualRecording: vi.fn(),
+      onToggleVadMode: vi.fn(),
+      onStopCaptureOnly: vi.fn(),
+      onStopRecording: vi.fn(),
+      onFinishSession: vi.fn(),
+      onCancelSession: vi.fn(),
+      onOpenOptions: vi.fn(),
+    });
+
+    try {
+      overlay.updateState('sess_spin_01', 'waiting-speech', {
+        vadEnabled: true,
+        pendingTranscriptions: 1,
+      });
+
+      expect(capturedShadow).not.toBeNull();
+      const firstSpinner = capturedShadow!.querySelector('.pending-pill .spinner');
+      const pill = capturedShadow!.querySelector<HTMLDivElement>('.pending-pill');
+      expect(firstSpinner).not.toBeNull();
+      expect(pill?.hidden).toBe(false);
+
+      // 120ms ごとの音量レベル更新を複数回流してもスピナー要素が作り直されないこと
+      overlay.updateState('sess_spin_01', 'waiting-speech', {
+        elapsedMs: 120,
+        audioLevel: 0.2,
+      });
+      overlay.updateState('sess_spin_01', 'waiting-speech', {
+        elapsedMs: 240,
+        audioLevel: 0.4,
+        pendingTranscriptions: 2,
+      });
+
+      const afterSpinner = capturedShadow!.querySelector('.pending-pill .spinner');
+      expect(afterSpinner).toBe(firstSpinner);
+      expect(pill?.textContent).toContain('残り 2件');
+
+      // 残り 0 件で非表示になること
+      overlay.updateState('sess_spin_01', 'waiting-speech', {
+        elapsedMs: 360,
+        audioLevel: 0.1,
+        pendingTranscriptions: 0,
+      });
+      expect(pill?.hidden).toBe(true);
+    } finally {
+      overlay.hide();
+      attachSpy.mockRestore();
+    }
   });
 });

@@ -6,6 +6,8 @@ const STORAGE_KEY_SETTINGS = 'koetype_settings';
 const STORAGE_KEY_MODEL = 'koetype_model_profile';
 const STORAGE_KEY_VAD = 'koetype_vad';
 
+const LEGACY_DEFAULT_VAD_RMS_THRESHOLD = 0.025;
+
 /**
  * ローカル設定の保存ラッパー。
  * 音声・文字起こしは保存しない。
@@ -35,6 +37,7 @@ export async function loadSettings(): Promise<ExtensionSettings> {
         : DEFAULT_SETTINGS.vad.enabled,
     rmsThreshold:
       typeof rawVad?.rmsThreshold === 'number' &&
+      rawVad.rmsThreshold !== LEGACY_DEFAULT_VAD_RMS_THRESHOLD &&
       rawVad.rmsThreshold >= 0.005 &&
       rawVad.rmsThreshold <= 0.25
         ? rawVad.rmsThreshold

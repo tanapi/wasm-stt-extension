@@ -1,3 +1,4 @@
+import { initializeDictationClient } from '../content/dictation-client.js';
 import { MODEL_PROFILES } from '../shared/constants.js';
 import { loadSettings, saveModelProfile } from '../shared/storage.js';
 import type { ExtensionMessage, ModelSelection } from '../shared/types.js';
@@ -39,13 +40,13 @@ async function setupModelSelection(): Promise<void> {
   let selected: ModelSelection;
   let preloadJobId: string | null = null;
 
+  select.add(new Option('自動（WebGPU が使える場合は Large-v3-Turbo・既定）', 'auto'));
   for (const profile of Object.values(MODEL_PROFILES)) {
     const label = profile.id === 'whisper-small-webgpu'
-      ? `${profile.label}（軽量 WebGPU・既定）`
+      ? `${profile.label}（軽量 WebGPU）`
       : profile.label;
     select.add(new Option(label, profile.id));
   }
-  select.add(new Option('自動（WebGPU が使える場合は Large-v3-Turbo）', 'auto'));
 
   function setBusy(busy: boolean): void {
     select.disabled = busy;
@@ -136,5 +137,24 @@ async function setupModelSelection(): Promise<void> {
   });
 }
 
+function setupTestInput(): void {
+  const testInput = byId<HTMLTextAreaElement>('test-input');
+  const clearBtn = byId<HTMLButtonElement>('btn-clear-test-input');
+
+  clearBtn.addEventListener('click', () => {
+    testInput.value = '';
+    testInput.focus();
+  });
+
+  initializeDictationClient({
+    onOpenOptions: () => {
+      const micButton = byId<HTMLButtonElement>('btn-request-mic');
+      micButton.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      micButton.focus();
+    },
+  });
+}
+
 byId('btn-request-mic').addEventListener('click', () => void requestMicPermission());
 void setupModelSelection();
+setupTestInput();

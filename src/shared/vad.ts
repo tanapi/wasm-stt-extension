@@ -2,10 +2,14 @@ import { computeRawRms, zeroOutAudioChunks } from './audio.js';
 
 export interface VadConfig {
   readonly enabled: boolean;
-  /** 生 RMS の発話検出しきい値（既定 0.025 ≒ -32 dBFS） */
+  /** 生 RMS の発話検出しきい値（既定 0.016 ≒ -36 dBFS） */
   readonly rmsThreshold: number;
-  /** しきい値超過がこの時間連続したら発話開始とみなす (ms) */
+  /** 録音継続用のヒステリシス倍率（発話開始後はこの倍率を掛けたしきい値で継続判定） */
+  readonly sustainThresholdRatio: number;
+  /** しきい値超過がこの時間累積したら発話開始とみなす (ms) */
   readonly speechStartMs: number;
+  /** 発話開始判定中に許容する瞬間的な無音ギャップ (ms 未満ならカウントを維持) */
+  readonly speechStartGapToleranceMs: number;
   /** 瞬間的な打鍵音・タッチパッド音を除外するための最小実質発話時間 (ms) */
   readonly minSpeechDurationMs: number;
   /** 発話中にしきい値未満がこの時間連続したら自動停止する (ms) */
@@ -20,9 +24,11 @@ export interface VadConfig {
 
 export const DEFAULT_VAD_CONFIG: VadConfig = {
   enabled: true,
-  rmsThreshold: 0.025,
-  speechStartMs: 260,
-  minSpeechDurationMs: 350,
+  rmsThreshold: 0.016,
+  sustainThresholdRatio: 0.65,
+  speechStartMs: 180,
+  speechStartGapToleranceMs: 90,
+  minSpeechDurationMs: 220,
   silenceStopMs: 1500,
   preRollMs: 350,
   waitTimeoutMs: 60000,
@@ -69,6 +75,7 @@ export class VadDetector {
   private preRollDurationMs = 0;
   private recordedChunks: Array<{ samples: Float32Array; durationMs: number }> = [];
   private speechConsecutiveMs = 0;
+  private speechStartGapMs = 0;
   private silenceConsecutiveMs = 0;
   private waitElapsedMs = 0;
   private waitTimeoutPaused = false;
@@ -117,7 +124,9 @@ export class VadDetector {
     const durationMs =
       sampleRate > 0 ? (samples.length / sampleRate) * 1000 : 0;
     const rawRms = computeRawRms(samples);
-    const isVoice = rawRms >= this.config.rmsThreshold;
+    const isStartVoice = rawRms >= this.config.rmsThreshold;
+    const sustainThreshold = this.config.rmsThreshold * this.config.sustainThresholdRatio;
+    const isSustainVoice = rawRms >= sustainThreshold;
 
     if (this.state === 'waiting-speech') {
       if (!this.waitTimeoutPaused) {
@@ -127,9 +136,13 @@ export class VadDetector {
       // プリロールに追加し、超過分の古いフレームは即座にゼロ埋め解放
       this.preRollChunks.push({ samples, durationMs });
       this.preRollDurationMs += durationMs;
+      const maxPreRollWindowMs =
+        this.config.preRollMs +
+        this.config.speechStartMs +
+        this.config.speechStartGapToleranceMs;
       while (
         this.preRollChunks.length > 1 &&
-        this.preRollDurationMs > this.config.preRollMs + this.config.speechStartMs
+        this.preRollDurationMs > maxPreRollWindowMs
       ) {
         const oldest = this.preRollChunks.shift();
         if (oldest) {
@@ -138,8 +151,9 @@ export class VadDetector {
         }
       }
 
-      if (isVoice) {
+      if (isStartVoice) {
         this.speechConsecutiveMs += durationMs;
+        this.speechStartGapMs = 0;
         if (this.speechConsecutiveMs >= this.config.speechStartMs) {
           // 発話開始確定: プリロールをそのまま録音バッファの先頭へ移譲
           this.state = 'recording';
@@ -147,11 +161,17 @@ export class VadDetector {
           this.preRollChunks = [];
           this.preRollDurationMs = 0;
           this.recordedSpeechMs = this.speechConsecutiveMs;
+          this.speechStartGapMs = 0;
           this.silenceConsecutiveMs = 0;
           return { type: 'speech-start', rawRms };
         }
-      } else {
-        this.speechConsecutiveMs = 0;
+      } else if (this.speechConsecutiveMs > 0) {
+        // 促音や無声子音による短い谷間は許容し、一定時間以上途切れたらリセット
+        this.speechStartGapMs += durationMs;
+        if (this.speechStartGapMs >= this.config.speechStartGapToleranceMs) {
+          this.speechConsecutiveMs = 0;
+          this.speechStartGapMs = 0;
+        }
       }
 
       if (!this.waitTimeoutPaused && this.waitElapsedMs >= this.config.waitTimeoutMs) {
@@ -179,7 +199,7 @@ export class VadDetector {
         };
       }
 
-      if (isVoice) {
+      if (isSustainVoice) {
         this.recordedSpeechMs += durationMs;
         this.silenceConsecutiveMs = 0;
         return {
@@ -269,6 +289,7 @@ export class VadDetector {
     this.clearBuffers();
     this.state = this.config.enabled ? 'waiting-speech' : 'recording';
     this.speechConsecutiveMs = 0;
+    this.speechStartGapMs = 0;
     this.silenceConsecutiveMs = 0;
     this.waitElapsedMs = 0;
     this.recordedSpeechMs = 0;

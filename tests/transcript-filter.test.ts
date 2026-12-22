@@ -59,17 +59,17 @@ describe('Whisper 非音声イベント・ハルシネーションフィルタ (
 
 describe('音声コマンド終了判定', () => {
   it('単独の終了発話と認識ゆれを検出して本文を空にする', () => {
-    for (const phrase of ['マイクオフ', 'マイク・オフ。', 'マイクをOFF！', 'まいくおふ', 'mic off.']) {
+    for (const phrase of ['録音停止', '録音 停止。', '録音を停止！', '録音・停止', 'ろくおんていし']) {
       expect(extractStopVoiceCommand(phrase)).toEqual({ triggered: true, remainingText: '' });
     }
   });
 
   it('文末のコマンドだけを除き、直前の発話を残す', () => {
-    expect(extractStopVoiceCommand('次は横浜です。マイクオフ。')).toEqual({
+    expect(extractStopVoiceCommand('次は横浜です。録音停止。')).toEqual({
       triggered: true,
       remainingText: '次は横浜です。',
     });
-    const text = 'マイクオフの使い方を確認します。';
+    const text = '録音停止の使い方を確認します。';
     expect(extractStopVoiceCommand(text)).toEqual({ triggered: false, remainingText: text });
   });
 });

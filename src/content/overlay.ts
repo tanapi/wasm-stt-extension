@@ -228,6 +228,7 @@ const OVERLAY_STYLES = `
 }
 
 .spinner {
+  box-sizing: border-box;
   width: 14px;
   height: 14px;
   border: 2px solid #cbd5e1;
@@ -253,6 +254,10 @@ const OVERLAY_STYLES = `
   border-radius: 999px;
   padding: 2px 8px;
   align-self: flex-start;
+}
+
+.pending-pill[hidden] {
+  display: none;
 }
 
 .timer {
@@ -429,6 +434,7 @@ export class DictationOverlay {
   private meterFillEl: HTMLDivElement | null = null;
   private silenceHintEl: HTMLDivElement | null = null;
   private pendingPillEl: HTMLDivElement | null = null;
+  private pendingTextEl: HTMLSpanElement | null = null;
   private statusLabelEl: HTMLSpanElement | null = null;
 
   private streamSummaryEl: HTMLDivElement | null = null;
@@ -591,6 +597,7 @@ export class DictationOverlay {
     this.meterFillEl = null;
     this.silenceHintEl = null;
     this.pendingPillEl = null;
+    this.pendingTextEl = null;
     this.statusLabelEl = null;
     this.currentSessionId = null;
     this.currentPhase = 'idle';
@@ -598,19 +605,33 @@ export class DictationOverlay {
     this.resetStreamState();
   }
 
+  private buildPendingPill(): HTMLDivElement {
+    const pill = document.createElement('div');
+    pill.className = 'pending-pill';
+    pill.hidden = true;
+    const sp = document.createElement('div');
+    sp.className = 'spinner';
+    const txt = document.createElement('span');
+    pill.append(sp, txt);
+    this.pendingPillEl = pill;
+    this.pendingTextEl = txt;
+    this.updatePendingBadge();
+    return pill;
+  }
+
   private updatePendingBadge(): void {
-    if (!this.pendingPillEl) return;
+    if (!this.pendingPillEl || !this.pendingTextEl) return;
     if (this.pendingTranscriptions > 0) {
+      const nextText = `Worker で文字起こし中 (残り ${this.pendingTranscriptions}件) — 続けて話せます`;
+      if (this.pendingTextEl.textContent !== nextText) {
+        this.pendingTextEl.textContent = nextText;
+      }
       this.pendingPillEl.hidden = false;
-      this.pendingPillEl.replaceChildren();
-      const sp = document.createElement('div');
-      sp.className = 'spinner';
-      const txt = document.createElement('span');
-      txt.textContent = `Worker で文字起こし中 (残り ${this.pendingTranscriptions}件) — 続けて話せます`;
-      this.pendingPillEl.append(sp, txt);
     } else {
       this.pendingPillEl.hidden = true;
-      this.pendingPillEl.replaceChildren();
+      if (this.pendingTextEl.textContent !== '') {
+        this.pendingTextEl.textContent = '';
+      }
     }
   }
 
@@ -691,8 +712,10 @@ export class DictationOverlay {
       phase === 'processing' &&
       this.statusLabelEl;
 
-    if (isSameProcessing && options.statusText) {
-      this.statusLabelEl!.textContent = options.statusText;
+    if (isSameProcessing) {
+      if (options.statusText) {
+        this.statusLabelEl!.textContent = options.statusText;
+      }
       return;
     }
 
@@ -702,6 +725,7 @@ export class DictationOverlay {
     this.meterFillEl = null;
     this.silenceHintEl = null;
     this.pendingPillEl = null;
+    this.pendingTextEl = null;
     this.statusLabelEl = null;
 
     const live = this.liveSectionEl!;
@@ -747,17 +771,13 @@ export class DictationOverlay {
 
       const track = this.buildMeterTrack();
 
-      const pendingPill = document.createElement('div');
-      pendingPill.className = 'pending-pill';
-      pendingPill.hidden = true;
-      this.pendingPillEl = pendingPill;
-      this.updatePendingBadge();
+      const pendingPill = this.buildPendingPill();
 
       const meta = document.createElement('div');
       meta.className = 'meta-line';
       meta.textContent = this.lastFieldLabel
-        ? `流し込み先: ${this.lastFieldLabel}（無音ごとに改行挿入／「マイクオフ」で自動終了）`
-        : '無音検知ごとに改行付きで自動流し込み／「マイクオフ」と言うと自動で閉じます';
+        ? `流し込み先: ${this.lastFieldLabel}（無音ごとに改行挿入／「録音停止」で自動終了）`
+        : '無音検知ごとに改行付きで自動流し込み／「録音停止」と言うと自動で閉じます';
 
       const footer = document.createElement('div');
       footer.className = 'footer';
@@ -842,11 +862,7 @@ export class DictationOverlay {
       silenceHint.className = 'silence-hint';
       this.silenceHintEl = silenceHint;
 
-      const pendingPill = document.createElement('div');
-      pendingPill.className = 'pending-pill';
-      pendingPill.hidden = true;
-      this.pendingPillEl = pendingPill;
-      this.updatePendingBadge();
+      const pendingPill = this.buildPendingPill();
 
       const meta = document.createElement('div');
       meta.className = 'meta-line';

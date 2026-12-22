@@ -163,23 +163,15 @@ export function filterWhisperArtifacts(rawText: string): string {
 }
 
 
-// PoC で扱っていた「マイクオフ」の認識ゆれ。
+// 音声終了コマンド「録音停止」の認識ゆれ。
 const STOP_PHRASE_VARIANTS = [
-  'マイクオフ',
-  'マイク・オフ',
-  'マイクをオフ',
-  'マイクOFF',
-  'マイク・OFF',
-  'マイクをOFF',
-  'まいくおふ',
-  'マイクおふ',
-  'まいくオフ',
-  'マイコオフ',
-  'マイコフ',
-  'mic off',
-  'micoff',
-  'mike off',
-  'mikeoff',
+  '録音停止',
+  '録音・停止',
+  '録音、停止',
+  '録音を停止',
+  'ろくおんていし',
+  '録音ていし',
+  'ろくおん停止',
 ];
 
 function escapeRegexChar(ch: string): string {
@@ -187,7 +179,7 @@ function escapeRegexChar(ch: string): string {
 }
 
 function buildTrailingPhraseRegex(phrase: string): RegExp {
-  // 文字間の任意スペース (例: "音声 終了") と末尾の句読点・記号を許容
+  // 文字間の任意スペース (例: "録音 停止") と末尾の句読点・記号を許容
   const compact = phrase.replace(/\s+/g, '');
   const charPattern = Array.from(compact).map(escapeRegexChar).join('\\s*');
   return new RegExp(`(?:[\\s、,]*)(${charPattern})[\\s。．.！!？?、,]*$`, 'i');
@@ -197,7 +189,7 @@ const STOP_PHRASE_PATTERNS = STOP_PHRASE_VARIANTS
   .sort((a, b) => b.length - a.length)
   .map(buildTrailingPhraseRegex);
 
-/** 単独発話または文末の「マイクオフ」を検出し、直前の本文を返す。 */
+/** 単独発話または文末の「録音停止」を検出し、直前の本文を返す。 */
 export function extractStopVoiceCommand(text: string): {
   triggered: boolean;
   remainingText: string;

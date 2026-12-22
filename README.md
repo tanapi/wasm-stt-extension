@@ -5,8 +5,8 @@
 ## 主な機能
 
 - 入力欄のマイクボタンから録音を開始し、カーソル位置または選択範囲に文字起こし結果を挿入します。
-- 発話検知（VAD）が無音で発話を区切るため、話し続けながらテキストを入力できます。「マイクオフ」と話すか、録音パネルから終了できます。
-- 既定の Whisper Small は、Large-v3-Turbo よりモデルサイズを抑えた WebGPU 向けの軽量モデルです。WebGPU が使えない場合は Whisper Base（WASM）に切り替わります。[Whisper Small の ONNX ファイル](https://huggingface.co/onnx-community/whisper-small/tree/main/onnx)
+- 発話検知（VAD）が無音で発話を区切るため、話し続けながらテキストを入力できます。「録音停止」と話すか、録音パネルから終了できます。
+- 既定の「自動」は、WebGPU が使える場合は Whisper Large-v3-Turbo、使えない場合は Whisper Base（WASM）を使用します。より軽量な WebGPU 向けモデルとして Whisper Small も選べます。[Whisper Small の ONNX ファイル](https://huggingface.co/onnx-community/whisper-small/tree/main/onnx)
 
 ## インストール
 
@@ -25,7 +25,7 @@ Chrome で `chrome://extensions` を開き、デベロッパーモードを有�
 2. 音声入力を使うウェブページを開き、ツールバーから「このサイトで有効にする」を選びます。
 3. 対応する入力欄にカーソルを置き、現れたマイクボタンを押して話します。
 
-設定では Small、Base、Large-v3-Turbo を手動で選び、事前にダウンロードできます。「自動」を選ぶと WebGPU が使える場合は Large-v3-Turbo、その他の環境では Base を使用します。モデルファイルは Hugging Face から取得してブラウザにキャッシュします。拡張機能は音声や認識結果を外部へ送信せず、拡張機能のストレージにも保存しません。
+設定では既定の「自動」のほか、Small、Base、Large-v3-Turbo を手動で選び、事前にダウンロードできます。「自動」では WebGPU が使える場合は Large-v3-Turbo、その他の環境では Base を使用します。モデルファイルは Hugging Face から取得してブラウザにキャッシュします。拡張機能は音声や認識結果を外部へ送信せず、拡張機能のストレージにも保存しません。
 
 対応するのは HTTP/HTTPS ページのメインフレームにある `textarea` とテキスト系の `input` です。パスワード欄、リッチテキストエディター、iframe 内の入力欄は対象外です。
 
@@ -34,8 +34,6 @@ Chrome で `chrome://extensions` を開き、デベロッパーモードを有�
 `npm run check` で型チェック、Lint、単体テスト、拡張機能のビルドを実行します。
 
 Manifest V3 の Offscreen Document がマイクから 16 kHz PCM を取得します。専用 Worker が Transformers.js と ONNX Runtime Web で文字起こしし、コンテンツスクリプトが結果を元の入力欄へ挿入します。
-
-実マイクの権限、実機の WebGPU 推論、M2・8 GB 環境の速度とメモリ使用量は **manual/unverified** です。
 
 ## ライセンス
 

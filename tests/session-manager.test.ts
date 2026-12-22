@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SessionManager } from '../src/background/session-manager.js';
-import { DEFAULT_SETTINGS, resolveModelExecution } from '../src/shared/constants.js';
+import {
+  DEFAULT_SETTINGS,
+  resolveModelDtype,
+  resolveModelExecution,
+} from '../src/shared/constants.js';
 import { getSiteMatchPattern } from '../src/shared/site-access.js';
 import { loadSettings, saveModelProfile, saveVadSettings } from '../src/shared/storage.js';
 import type { SessionTarget } from '../src/shared/types.js';
 import {
   isExtensionPageSender,
+  isOptionsPageSender,
   isTrustedExtensionSender,
   isValidExtensionMessage,
 } from '../src/shared/validation.js';
@@ -156,17 +161,71 @@ describe('メッセージ・送信元バリデーション', () => {
         'ext-1',
       ),
     ).toBe(false);
+    expect(
+      isOptionsPageSender(
+        {
+          id: 'ext-1',
+          url: 'chrome-extension://ext-1/options/options.html',
+          frameId: 0,
+          tab: { id: 12 },
+        },
+        'ext-1',
+      ),
+    ).toBe(true);
+    expect(
+      isOptionsPageSender(
+        {
+          id: 'ext-1',
+          url: 'chrome-extension://ext-1/options/options.html?from=test#mic',
+          frameId: 0,
+          tab: { id: 12 },
+        },
+        'ext-1',
+      ),
+    ).toBe(true);
+    expect(
+      isOptionsPageSender(
+        {
+          id: 'ext-1',
+          url: 'chrome-extension://ext-1/offscreen/offscreen.html',
+          frameId: 0,
+          tab: { id: 12 },
+        },
+        'ext-1',
+      ),
+    ).toBe(false);
+    expect(
+      isOptionsPageSender(
+        {
+          id: 'ext-1',
+          url: 'chrome-extension://ext-1/options/options.html',
+          frameId: 1,
+          tab: { id: 12 },
+        },
+        'ext-1',
+      ),
+    ).toBe(false);
+    expect(
+      isOptionsPageSender(
+        {
+          id: 'ext-1',
+          url: 'chrome-extension://ext-1/options/options.html',
+          frameId: 0,
+        },
+        'ext-1',
+      ),
+    ).toBe(false);
   });
 });
 
 
 describe('モデルの選択', () => {
-  it('既定の Small を WebGPU で使用し、WebGPU が使えない場合は Base を選ぶ', () => {
+  it('既定の自動では WebGPU が使える場合は Large-v3-Turbo、その他では Base を選ぶ', () => {
     const selection = DEFAULT_SETTINGS.modelProfileId;
-    expect(selection).toBe('whisper-small-webgpu');
+    expect(selection).toBe('auto');
     expect(DEFAULT_SETTINGS.vad.enabled).toBe(true);
     expect(resolveModelExecution(selection, true)).toEqual({
-      profileId: 'whisper-small-webgpu',
+      profileId: 'whisper-large-v3-turbo',
       device: 'webgpu',
     });
     expect(resolveModelExecution(selection, false)).toEqual({
@@ -175,12 +234,12 @@ describe('モデルの選択', () => {
     });
   });
 
-  it('自動を選ぶと WebGPU が使える場合は Large-v3-Turbo、その他では Base を選ぶ', () => {
-    expect(resolveModelExecution('auto', true)).toEqual({
-      profileId: 'whisper-large-v3-turbo',
+  it('Small を選ぶと WebGPU が使える場合は Small、その他では Base を選ぶ', () => {
+    expect(resolveModelExecution('whisper-small-webgpu', true)).toEqual({
+      profileId: 'whisper-small-webgpu',
       device: 'webgpu',
     });
-    expect(resolveModelExecution('auto', false)).toEqual({
+    expect(resolveModelExecution('whisper-small-webgpu', false)).toEqual({
       profileId: 'whisper-base-wasm',
       device: 'wasm',
     });
@@ -197,9 +256,39 @@ describe('モデルの選択', () => {
     });
   });
 
-  it('旧版の既定値付き VAD 設定を読み込んでも Small を選び、明示したモデルを保持する', async () => {
+  it('WebGPU ではエンコーダに fp16 タイル化 GEMM を優先し、非対応時や WASM では安全な dtype を選ぶ', () => {
+    expect(resolveModelDtype('whisper-large-v3-turbo', 'webgpu', true)).toEqual({
+      encoder_model: 'fp16',
+      decoder_model_merged: 'q4',
+    });
+    expect(resolveModelDtype('whisper-small-webgpu', 'webgpu', true)).toEqual({
+      encoder_model: 'fp16',
+      decoder_model_merged: 'q4',
+    });
+    expect(resolveModelDtype('whisper-small-webgpu', 'webgpu', false)).toEqual({
+      encoder_model: 'fp32',
+      decoder_model_merged: 'q4',
+    });
+    expect(resolveModelDtype('whisper-large-v3-turbo', 'webgpu', false)).toEqual({
+      encoder_model: 'q4',
+      decoder_model_merged: 'q4',
+    });
+    expect(resolveModelDtype('whisper-base-wasm', 'wasm', true)).toEqual({
+      encoder_model: 'q8',
+      decoder_model_merged: 'q4',
+    });
+    expect(resolveModelDtype('whisper-large-v3-turbo', 'wasm', false)).toEqual({
+      encoder_model: 'q4',
+      decoder_model_merged: 'q4',
+    });
+  });
+
+  it('旧版の既定値付き VAD 設定を読み込んでも既定の自動を選び、明示したモデルと新しい既定しきい値を適用する', async () => {
     const store: Record<string, unknown> = {
-      koetype_settings: { modelProfileId: 'whisper-base-wasm', vad: DEFAULT_SETTINGS.vad },
+      koetype_settings: {
+        modelProfileId: 'whisper-base-wasm',
+        vad: { ...DEFAULT_SETTINGS.vad, rmsThreshold: 0.025 },
+      },
     };
     vi.stubGlobal('chrome', {
       storage: {
@@ -210,14 +299,16 @@ describe('モデルの選択', () => {
       },
     });
     try {
+      const initial = await loadSettings();
+      expect(initial.modelProfileId).toBe('auto');
+      expect(initial.vad.rmsThreshold).toBe(DEFAULT_SETTINGS.vad.rmsThreshold);
+      await saveModelProfile('whisper-small-webgpu');
       expect((await loadSettings()).modelProfileId).toBe('whisper-small-webgpu');
-      await saveModelProfile('auto');
-      expect((await loadSettings()).modelProfileId).toBe('auto');
       await saveModelProfile('whisper-base-wasm');
       await saveVadSettings({ ...DEFAULT_SETTINGS.vad, enabled: false });
       expect(await loadSettings()).toMatchObject({
         modelProfileId: 'whisper-base-wasm',
-        vad: { enabled: false },
+        vad: { enabled: false, rmsThreshold: DEFAULT_SETTINGS.vad.rmsThreshold },
       });
     } finally {
       vi.unstubAllGlobals();
